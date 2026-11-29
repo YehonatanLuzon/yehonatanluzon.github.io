@@ -53,10 +53,10 @@
     <h1>קביעת פגישה</h1>
     <p class="lead">בוחרים סוג פגישה, יום ושעה שנוחים לך.</p>
 
-    <h2>1. איזו פגישה?</h2>
+    <h2 id="typesH">1. איזו פגישה?</h2>
     <div class="types" id="types"></div>
 
-    <h2>2. איזה יום?</h2>
+    <h2 id="daysH">2. איזה יום?</h2>
     <div id="daysBox"><div class="load">טוען שעות פנויות…</div></div>
 
     <h2 id="timesH" class="hide">3. באיזו שעה?</h2>
@@ -85,14 +85,17 @@
 </div>
 <script>
   var API = 'https://script.google.com/macros/s/AKfycbykbSkHoGxYKiIYvdFW_zRnW6cJH7s2ZNKtJRpOrP9CsBpL1Z26yBg4pQlKR7-aTZM2/exec';
-  var TYPES = [
-    { id: 'session', name: 'מפגש אימון', meta: '60 דקות' },
-    { id: 'afyun', name: 'שיחת אפיון', meta: '60 דקות · 120 ₪' },
-    { id: 'intro', name: 'שיחת היכרות', meta: '20 דקות · חינם' }
+  var Q = new URLSearchParams(location.search);
+  // מתאמנים: type=session, או p= בלי type. כל השאר: לידים (היכרות / אפיון).
+  var TRAINEE = Q.get('type') === 'session' || (!Q.get('type') && !!Q.get('p'));
+  var TYPES = TRAINEE ? [
+    { id: 'session', name: 'מפגש אימון', meta: '60 דקות' }
+  ] : [
+    { id: 'intro', name: 'שיחת היכרות', meta: '20 דקות · חינם' },
+    { id: 'afyun', name: 'שיחת אפיון', meta: '60 דקות · 120 ₪' }
   ];
   var DAYN = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
-  var type = (new URLSearchParams(location.search).get('type')) || 'session';
-  if (!TYPES.some(function (t) { return t.id === type; })) type = 'session';
+  var type = TRAINEE ? 'session' : (Q.get('type') === 'afyun' ? 'afyun' : 'intro');
   var days = [], day = null, time = null;
   var $ = function (id) { return document.getElementById(id); };
 
@@ -152,6 +155,12 @@
       .finally(function () { $('b').disabled = false; $('b').textContent = 'קבע את הפגישה'; });
   });
   (function () { var q = new URLSearchParams(location.search); if (q.get('n')) $('n').value = q.get('n').slice(0, 80); if (q.get('p')) $('p').value = q.get('p').slice(0, 30); })();
+  if (TRAINEE) {
+    document.querySelector('h1').textContent = 'קביעת מפגש אימון';
+    document.querySelector('p.lead').textContent = 'בוחרים יום ושעה שנוחים לך.';
+    $('typesH').classList.add('hide'); $('types').classList.add('hide');
+    $('daysH').textContent = '1. איזה יום?'; $('timesH').textContent = '2. באיזו שעה?';
+  }
   renderTypes(); load();
 </script>
 </body>
