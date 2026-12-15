@@ -251,7 +251,7 @@ function initPad() {
   const end = () => { cur = null; };
   if (window.PointerEvent) {
     pad.addEventListener('pointerdown', e => { e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch (x) {} start(e.clientX, e.clientY); });
-    pad.addEventListener('pointermove', e => { if (!cur) return; e.preventDefault(); (e.getCoalescedEvents ? e.getCoalescedEvents() : [e]).forEach(x => move(x.clientX, x.clientY)); });
+    pad.addEventListener('pointermove', e => { if (!cur) return; e.preventDefault(); ((e.getCoalescedEvents && e.getCoalescedEvents().length) ? e.getCoalescedEvents() : [e]).forEach(x => move(x.clientX, x.clientY)); });
     ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => pad.addEventListener(t, end));
   } else {
     pad.addEventListener('touchstart', e => { e.preventDefault(); const t = e.touches[0]; start(t.clientX, t.clientY); }, { passive: false });
