@@ -296,13 +296,18 @@ async function ready(errEl) {
 async function sendOtp(errEl, btn) {
   const m = check(); errEl.textContent = m; if (m) { const b = document.querySelector('.f.bad'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   btn.disabled = true; const old = btn.textContent; btn.textContent = 'שולח…';
+  // מציגים מיד את שדה הקוד – השליחה רצה ברקע
+  $('step1').classList.add('hide'); $('step2').classList.remove('hide'); $('err2').textContent = 'שולח קוד ל-' + val('email') + '…'; $('fotp').focus();
+  prepare();
   try {
-    if (!(await ready(errEl))) return;
+    if (!(await ready($('err2')))) throw { msg: 'אין חיבור למערכת כרגע. נסה/י שוב בעוד רגע.' };
     const r = await api({ action: 'otp', email: val('email') });
-    if (!r.ok) { errEl.textContent = r.error === 'too_many' ? 'נשלחו יותר מדי קודים. נסה/י שוב בעוד שעה.' : r.error in ERRS ? ERRS[r.error][0] : 'לא הצלחנו לשלוח קוד. נסה/י שוב.'; return; }
-    $('step1').classList.add('hide'); $('step2').classList.remove('hide'); $('err2').textContent = 'הקוד נשלח ל-' + val('email'); $('fotp').focus();
-    libs();
-  } catch (e) { errEl.textContent = 'בעיית תקשורת. נסה/י שוב.'; }
+    if (!r.ok) throw { msg: r.error === 'too_many' ? 'נשלחו יותר מדי קודים. נסה/י שוב בעוד שעה.' : r.error in ERRS ? ERRS[r.error][0] : 'לא הצלחנו לשלוח קוד. נסה/י שוב.' };
+    $('err2').textContent = 'הקוד נשלח ל-' + val('email');
+  } catch (e) {
+    $('step2').classList.add('hide'); $('step1').classList.remove('hide');
+    $('err1').textContent = (e && e.msg) || 'בעיית תקשורת. נסה/י שוב.';
+  }
   finally { btn.disabled = false; btn.textContent = old; }
 }
 $('sendOtp').onclick = () => sendOtp($('err1'), $('sendOtp'));
@@ -327,7 +332,7 @@ async function contractPages(f, sig) {   // החוזה המלא כפי שהלק�
   });
   pg.querySelectorAll('.f[data-k=sig], .f[data-k=sig] + .f').forEach(e => e.style.minHeight = '64px');
   await document.fonts.ready;
-  const W = 794, H = 1123, PAD = 56, scale = 2;
+  const W = 794, H = 1123, PAD = 56, scale = 1.6;
   const cv = await html2canvas(pg, { scale, backgroundColor: '#fff', width: W, windowWidth: W });
   // נקודות חיתוך מותרות: סוף של כל בלוק
   const top0 = pg.getBoundingClientRect().top;
@@ -341,14 +346,44 @@ async function contractPages(f, sig) {   // החוזה המלא כפי שהלק�
     const x = c2.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c2.width, c2.height);
     const top = s === 0 ? 0 : PAD;
     x.drawImage(cv, 0, s * scale, W * scale, (e - s) * scale, 0, top * scale, W * scale, (e - s) * scale);
-    pages.push(c2.toDataURL('image/jpeg', 0.92)); s = e;
+    pages.push(c2.toDataURL('image/jpeg', 0.85)); s = e;
   }
   host.innerHTML = ''; return pages;
 }
 async function certPage(html) {
   const host = $('out'); host.innerHTML = '<div class="cert">' + html + '</div>';
-  const cv = await html2canvas(host.firstChild, { scale: 2, backgroundColor: '#fff' });
-  host.innerHTML = ''; return cv.toDataURL('image/jpeg', 0.92);
+  const cv = await html2canvas(host.firstChild, { scale: 1.6, backgroundColor: '#fff' });
+  host.innerHTML = ''; return cv.toDataURL('image/jpeg', 0.85);
+}
+function snap() {
+  return { name: val('name'), id: val('id').replace(/\D/g, ''), phone: val('phone'), email: val('email'), startDate: val('start') };
+}
+const snapKey = f => JSON.stringify(f) + '|' + strokes.length + '|' + Math.round(inkLen);
+let pre = null;   // ה-PDF שהוכן מראש בזמן ההמתנה לקוד
+async function buildPdf(f) {
+  await libs();
+  let ip = ''; try { ip = (await (await fetch('https://api.ipify.org?format=json')).json()).ip || ''; } catch (e) {}
+  const when = new Date(), whenTxt = when.toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem' }) + ' (שעון ישראל)';
+  const sig = sigPng(), ua = navigator.userAgent, title = TITLES[pkg] || C.title;
+  const imgs = await contractPages(f, sig);
+  const rows = a => '<table>' + a.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join('') + '</table>';
+  imgs.push(await certPage(`<h3>תעודת חתימה</h3><div class="s">תיעוד החתימה האלקטרונית על המסמך</div>` + rows([
+    ['מסמך', esc(title)], ['נחתם על ידי', esc(f.name)], ['מייל שאומת בקוד חד-פעמי', esc(f.email)], ['תאריך ושעת חתימה', esc(whenTxt) + '<br><span class="mono">' + esc(when.toISOString()) + '</span>'],
+    ['כתובת IP', '<span class="mono">' + esc(ip || 'לא זמינה') + '</span>'], ['מכשיר ודפדפן', '<span class="mono">' + esc(ua) + '</span>'],
+    ['טביעת אצבע (SHA-256) של נוסח ההסכם', '<span class="mono">' + esc(C.docHash) + '</span>'], ['מזהה בקשה', '<span class="mono">' + esc(token) + '</span>'],
+    ['אופן אימות', 'קוד חד-פעמי שנשלח לאימייל ואומת לפני החתימה']]) +
+    `<p style="color:#555;font-size:13px">העמודים הקודמים הם ההסכם כפי שהוצג לחותם/ת, עם הפרטים והחתימה. הקובץ החתום נשמר ונעול לאחר החתימה.</p>`));
+  const pdf = await PDFLib.PDFDocument.create();
+  for (const j of imgs) { const img = await pdf.embedJpg(j), page = pdf.addPage([595.28, 841.89]); page.drawImage(img, { x: 0, y: 0, width: 595.28, height: 841.89 }); }
+  pdf.setTitle(title + ' – ' + f.name); pdf.setProducer('המשרד של יהונתן');
+  const out = await pdf.save();
+  return { out: bytesToB64(out), when, ip, ua, idEnc: await encryptId(f.id) };
+}
+function prepare() {   // מכין את ה-PDF ברקע בזמן שהלקוח ממתין לקוד
+  const f = snap(), key = snapKey(f);
+  if (pre && pre.key === key) return pre.p;
+  const p = (async () => { if (!C) C = await serverP; return buildPdf(f); })();
+  p.catch(() => {}); pre = { key, p }; return p;
 }
 $('signBtn').onclick = async () => {
   const btn = $('signBtn'), err = $('err2');
@@ -358,28 +393,10 @@ $('signBtn').onclick = async () => {
   btn.disabled = true; btn.textContent = 'חותם…'; err.textContent = '';
   try {
     if (!(await ready(err))) return;
-    await libs();
-    let ip = ''; try { ip = (await (await fetch('https://api.ipify.org?format=json')).json()).ip || ''; } catch (e) {}
-    const f = { name: val('name'), id: val('id').replace(/\D/g, ''), phone: val('phone'), email: val('email'), startDate: val('start') };
-    const when = new Date(), whenTxt = when.toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem' }) + ' (שעון ישראל)';
-    const sig = sigPng(), ua = navigator.userAgent, title = TITLES[pkg] || C.title;
-    const imgs = await contractPages(f, sig);
-    const rows = a => '<table>' + a.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join('') + '</table>';
-    imgs.push(await certPage(`<h3>תעודת חתימה</h3><div class="s">תיעוד החתימה האלקטרונית על המסמך</div>` + rows([
-      ['מסמך', esc(title)], ['נחתם על ידי', esc(f.name)], ['מייל שאומת בקוד חד-פעמי', esc(f.email)], ['תאריך ושעת חתימה', esc(whenTxt) + '<br><span class="mono">' + esc(when.toISOString()) + '</span>'],
-      ['כתובת IP', '<span class="mono">' + esc(ip || 'לא זמינה') + '</span>'], ['מכשיר ודפדפן', '<span class="mono">' + esc(ua) + '</span>'],
-      ['טביעת אצבע (SHA-256) של נוסח ההסכם', '<span class="mono">' + esc(C.docHash) + '</span>'], ['מזהה בקשה', '<span class="mono">' + esc(token) + '</span>'],
-      ['אופן אימות', 'קוד חד-פעמי שנשלח לאימייל ואומת לפני החתימה']]) +
-      `<p style="color:#555;font-size:13px">העמודים הקודמים הם ההסכם כפי שהוצג לחותם/ת, עם הפרטים והחתימה. הקובץ החתום נשמר ונעול לאחר החתימה.</p>`));
-    const pdf = await PDFLib.PDFDocument.create();
-    for (const j of imgs) {
-      const img = await pdf.embedJpg(j), page = pdf.addPage([595.28, 841.89]);
-      page.drawImage(img, { x: 0, y: 0, width: 595.28, height: 841.89 });
-    }
-    pdf.setTitle(title + ' – ' + f.name); pdf.setProducer('המשרד של יהונתן');
-    const out = await pdf.save();
-    const r = await api({ action: 'sign', otp, agree: true, docHash: C.docHash, pdf: bytesToB64(out), ip, ua, clientTime: when.toISOString(),
-      fields: { name: f.name, idEnc: await encryptId(f.id), phone: f.phone, email: f.email, startDate: f.startDate } });
+    const f = snap(); let b;
+    try { b = await prepare(); } catch (e) { pre = null; b = await prepare(); }
+    const r = await api({ action: 'sign', otp, agree: true, docHash: C.docHash, pdf: b.out, ip: b.ip, ua: b.ua, clientTime: b.when.toISOString(),
+      fields: { name: f.name, idEnc: b.idEnc, phone: f.phone, email: f.email, startDate: f.startDate } });
     if (!r.ok) {
       err.textContent = { otp_wrong: 'הקוד לא נכון. בדוק/י ונסה/י שוב.', otp_expired: 'הקוד פג תוקף. בקש/י קוד חדש.', too_many: 'יותר מדי ניסיונות. בקש/י קוד חדש.', doc_changed: 'ההסכם עודכן בינתיים. רענן/י את הדף.' }[r.error] || (ERRS[r.error] ? ERRS[r.error][0] : 'החתימה לא נשמרה. נסה/י שוב.');
       return;
